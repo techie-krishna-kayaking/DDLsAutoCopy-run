@@ -1,0 +1,46 @@
+# =============================================================================
+# 1-DE_Scripts-AutoCopy — Configuration
+# =============================================================================
+# Credentials are loaded from .env (see .env.example).
+# Use --env DEV | PREPROD | PROD to select the environment at runtime.
+# =============================================================================
+
+# -- Environments (host/port/user/password/databases come from .env) ----------
+environments:
+  DEV:
+    connection_name: ib-dl-salesforce-dev
+  PREPROD:
+    connection_name: ib-dl-salesforce-preprod
+  PROD:
+    connection_name: ib-dl-salesforce-prod
+
+# Default environment when --env is not passed
+default_env: PREPROD
+
+# -- Output -------------------------------------------------------------------
+output:
+  root_dir: "preprod_output"
+
+# -- Extraction ---------------------------------------------------------------
+extraction:
+  max_workers: 4          # parallel connections per object-type batch (1 = sequential)
+
+# -- Git ----------------------------------------------------------------------
+git:
+  enabled: false
+  repo_url: "<github-repo-url>"
+  branch: "main"
+  commit_message_prefix: "Auto-copy Redshift DDL scripts"
+
+# -- Filters ------------------------------------------------------------------
+# Extract EVERYTHING: all schemas, all object types.
+# Only truly internal Redshift catalogs are excluded.
+filters:
+  include_schemas: []                # empty = all schemas
+  exclude_schemas:
+    - pg_internal
+  include_object_types:
+    - tables
+    - views
+    - functions
+    - procedures

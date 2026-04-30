@@ -75,3 +75,31 @@ class RedshiftClient:
         if rows:
             return rows[0][0]
         return None
+
+    def execute(self, sql: str, params: tuple | None = None) -> None:
+        """Execute a statement that does not return rows (DDL, DML)."""
+        assert self._conn is not None, "Not connected — call connect() first"
+        with self._conn.cursor() as cur:
+            cur.execute(sql, params)
+
+    def execute_batch(self, statements: list[str]) -> list[dict[str, Any]]:
+        """Execute multiple statements sequentially. Returns results list.
+
+        Each entry: {"sql": <truncated>, "success": bool, "error": str | None}
+        """
+        assert self._conn is not None, "Not connected — call connect() first"
+        results: list[dict[str, Any]] = []
+        for stmt in statements:
+            stmt_trimmed = stmt.strip()
+            if not stmt_trimmed:
+                continue
+            truncated = stmt_trimmed[:120] + ("..." if len(stmt_trimmed) > 120 else "")
+            try:
+                with self._conn.cursor() as cur:
+                    cur.execute(stmt_trimmed)
+                results.append({"sql": truncated, "success": True, "error": None})
+                logger.debug(f"OK: {truncated}")
+            except Exception as exc:
+                results.append({"sql": truncated, "success": False, "error": str(exc)})
+                logger.error(f"FAILED: {truncated} — {exc}")
+        return results

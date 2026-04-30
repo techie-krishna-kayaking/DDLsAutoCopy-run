@@ -25,6 +25,35 @@ output:
 extraction:
   max_workers: 4          # parallel connections per object-type batch (1 = sequential)
 
+# -- Execution ----------------------------------------------------------------
+# Default DDL files/folders to execute when using `python main.py execute`
+# These can be overridden via CLI flags (--sql, --file, --folder)
+execution:
+  # Inline statements (run in order)
+  # statements:
+  #   - "CREATE SCHEMA IF NOT EXISTS staging;"
+  #   - "GRANT USAGE ON SCHEMA staging TO GROUP analysts;"
+
+  # SQL files to execute
+  # files:
+  #   - "ddl_scripts/001_create_tables.sql"
+  #   - "ddl_scripts/002_create_views.sql"
+
+  # Folders containing .sql files (recursive)
+  # folders:
+  #   - "ddl_scripts/migrations/"
+
+# -- Deploy -------------------------------------------------------------------
+# Cross-environment deployment settings
+deploy:
+  # Default source and target (overridden with --source / --target)
+  default_source: PROD
+  default_target: PREPROD
+  # Save extracted DDLs before deploying
+  save_extracted: true
+  output_dir: "deploy_output"
+  # dry_run: true          # Uncomment to default to dry-run mode
+
 # -- Git ----------------------------------------------------------------------
 git:
   enabled: false

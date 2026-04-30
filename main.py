@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""1-DE_Scripts-AutoCopy — Redshift DDL extraction and GitHub push automation.
+"""1-DE_Scripts-AutoCopy — Redshift DDL extraction, execution, deployment & GitHub push.
 
 Usage:
     python main.py extract
     python main.py extract --env PREPROD
     python main.py extract --database <db> [--schema <schema>]
+    python main.py execute --file ddl.sql
+    python main.py execute --folder ./migrations/
+    python main.py execute --sql "CREATE TABLE foo (id INT);"
+    python main.py deploy --source PROD --target PREPROD
     python main.py push
     python main.py extract-and-push
     python main.py --config config.yaml --env PROD extract-and-push
@@ -19,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from src.config_loader import load_config
+from src.ddl_deployer import deploy_cross_instance, DeployResult
+from src.ddl_executor import execute_ddl, ExecutionResult as ExecResult
 from src.ddl_extractor import DDLExtractor, ExtractionResult
 from src.file_writer import write_objects
 from src.git_manager import GitManager
@@ -143,6 +149,152 @@ def run_push(config: dict[str, Any]) -> None:
     gm.push()
 
 
+def run_execute(
+    config: dict[str, Any],
+    sql_statements: list[str] | None = None,
+    files: list[str] | None = None,
+    folders: list[str] | None = None,
+) -> ExecResult:
+    """Execute DDL statements on the configured Redshift instance.
+
+    Args:
+        config: Parsed config dict (with resolved connection).
+        sql_statements: Inline SQL strings.
+        files: Paths to .sql files.
+        folders: Paths to folders containing .sql files.
+
+    Returns:
+        ExecutionResult.
+    """
+    conn_cfg = config["connection"]
+    database = conn_cfg["databases"][0]
+
+    client = RedshiftClient(
+        host=conn_cfg["host"],
+        port=conn_cfg["port"],
+        user=conn_cfg["user"],
+        password=conn_cfg["password"],
+        database=database,
+    )
+
+    file_paths = [Path(f) for f in files] if files else None
+    folder_paths = [Path(f) for f in folders] if folders else None
+
+    with client:
+        result = execute_ddl(
+            client=client,
+            statements=sql_statements,
+            files=file_paths,
+            folders=folder_paths,
+        )
+
+    _log_execution_summary(result)
+    return result
+
+
+def run_deploy(
+    config: dict[str, Any],
+    source_env: str,
+    target_env: str,
+    config_path: Path,
+    database_filter: str | None = None,
+    schema_filter: str | None = None,
+    dry_run: bool = False,
+    output_dir: str | None = None,
+) -> DeployResult:
+    """Export DDL from source env and deploy to target env.
+
+    Args:
+        config: Base config dict (used for filters/env definitions).
+        source_env: Source environment name (e.g. PROD).
+        target_env: Target environment name (e.g. PREPROD).
+        config_path: Path to config file (for re-loading target env).
+        database_filter: Limit to this database.
+        schema_filter: Limit to this schema.
+        dry_run: If True, extract only — do not execute on target.
+        output_dir: Save extracted DDLs to disk before deploying.
+
+    Returns:
+        DeployResult.
+    """
+    # Load source config
+    source_config = load_config(config_path, env_name=source_env)
+    source_conn = source_config["connection"]
+
+    # Load target config
+    target_config = load_config(config_path, env_name=target_env)
+    target_conn = target_config["connection"]
+
+    source_database = database_filter or source_conn["databases"][0]
+
+    filters = config.get("filters", {})
+    object_types = filters.get("include_object_types", ["tables", "views", "functions", "procedures"])
+    include_schemas = filters.get("include_schemas", [])
+    exclude_schemas = filters.get("exclude_schemas", ["pg_internal"])
+
+    source_client = RedshiftClient(
+        host=source_conn["host"],
+        port=source_conn["port"],
+        user=source_conn["user"],
+        password=source_conn["password"],
+        database=source_database,
+    )
+    target_client = RedshiftClient(
+        host=target_conn["host"],
+        port=target_conn["port"],
+        user=target_conn["user"],
+        password=target_conn["password"],
+        database=database_filter or target_conn["databases"][0],
+    )
+
+    with source_client, target_client:
+        result = deploy_cross_instance(
+            source_client=source_client,
+            target_client=target_client,
+            source_database=source_database,
+            target_database=database_filter or target_conn["databases"][0],
+            include_schemas=include_schemas if include_schemas else None,
+            exclude_schemas=exclude_schemas,
+            object_types=object_types,
+            schema_filter=schema_filter,
+            dry_run=dry_run,
+            output_dir=Path(output_dir) if output_dir else None,
+        )
+
+    _log_deploy_summary(result)
+    return result
+
+
+def _log_execution_summary(result: ExecResult) -> None:
+    """Log execution results."""
+    logger.info("=" * 50)
+    logger.info("DDL Execution Summary")
+    logger.info(f"  Total statements    : {result.total}")
+    logger.info(f"  Succeeded           : {result.succeeded}")
+    logger.info(f"  Failed              : {result.failed}")
+    logger.info("=" * 50)
+    if result.failed:
+        for d in result.details:
+            if not d["success"]:
+                logger.error(f"  FAILED: {d['sql']}")
+                logger.error(f"          {d['error']}")
+
+
+def _log_deploy_summary(result: DeployResult) -> None:
+    """Log deploy results."""
+    logger.info("=" * 50)
+    logger.info("Deploy Summary")
+    logger.info(f"  Objects extracted   : {len(result.extraction.objects)}")
+    logger.info(f"  Extraction errors   : {len(result.extraction.errors)}")
+    if result.dry_run:
+        logger.info("  Mode                : DRY RUN (no execution)")
+    else:
+        logger.info(f"  Statements executed : {result.execution.total}")
+        logger.info(f"  Succeeded           : {result.execution.succeeded}")
+        logger.info(f"  Failed              : {result.execution.failed}")
+    logger.info("=" * 50)
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -150,7 +302,7 @@ def run_push(config: dict[str, Any]) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="1-DE_Scripts-AutoCopy",
-        description="Redshift DDL extraction and GitHub push automation.",
+        description="Redshift DDL extraction, execution, deployment & GitHub push.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 Examples:
@@ -158,6 +310,11 @@ Examples:
   python main.py --env PREPROD extract
   python main.py extract --database ib-dl-it
   python main.py extract --database ib-dl-it --schema edw_asis
+  python main.py execute --sql "CREATE TABLE test (id INT);"
+  python main.py execute --file migrations/001_create_table.sql
+  python main.py execute --folder ./ddl_scripts/
+  python main.py deploy --source PROD --target PREPROD
+  python main.py deploy --source PROD --target PREPROD --schema edw_asis --dry-run
   python main.py push
   python main.py extract-and-push
   python main.py --config my_config.yaml --env PROD extract-and-push
@@ -187,6 +344,28 @@ Examples:
     extract_p.add_argument("--schema", help="Extract only this schema")
     extract_p.add_argument("--workers", "-w", type=int, default=None,
                            help="Parallel worker connections (default: from config or 4)")
+
+    # execute
+    exec_p = sub.add_parser("execute", help="Execute DDL statements on Redshift")
+    exec_p.add_argument("--sql", action="append", default=None,
+                        help="Inline SQL statement(s) to execute (repeatable)")
+    exec_p.add_argument("--file", action="append", default=None,
+                        help="Path to .sql file(s) to execute (repeatable)")
+    exec_p.add_argument("--folder", action="append", default=None,
+                        help="Path to folder(s) containing .sql files (repeatable)")
+
+    # deploy
+    deploy_p = sub.add_parser("deploy", help="Export DDL from source env and deploy to target env")
+    deploy_p.add_argument("--source", required=True,
+                          help="Source environment (e.g. PROD)")
+    deploy_p.add_argument("--target", required=True,
+                          help="Target environment (e.g. PREPROD)")
+    deploy_p.add_argument("--database", help="Limit to this database")
+    deploy_p.add_argument("--schema", help="Limit to this schema")
+    deploy_p.add_argument("--dry-run", action="store_true",
+                          help="Extract only — do not execute on target")
+    deploy_p.add_argument("--output-dir",
+                          help="Save extracted DDLs to this folder before deploying")
 
     # push
     sub.add_parser("push", help="Push generated scripts to GitHub")
@@ -237,8 +416,37 @@ def main() -> None:
             )
             if result.errors:
                 logger.warning(f"Completed with {len(result.errors)} error(s).")
+
+        elif args.command == "execute":
+            if not args.sql and not args.file and not args.folder:
+                logger.error("At least one of --sql, --file, or --folder is required.")
+                sys.exit(1)
+            exec_result = run_execute(
+                config,
+                sql_statements=args.sql,
+                files=args.file,
+                folders=args.folder,
+            )
+            if exec_result.failed:
+                logger.warning(f"Completed with {exec_result.failed} failure(s).")
+
+        elif args.command == "deploy":
+            deploy_result = run_deploy(
+                config,
+                source_env=args.source,
+                target_env=args.target,
+                config_path=config_path,
+                database_filter=args.database,
+                schema_filter=args.schema,
+                dry_run=args.dry_run,
+                output_dir=args.output_dir,
+            )
+            if deploy_result.execution.failed:
+                logger.warning(f"Deploy completed with {deploy_result.execution.failed} failure(s).")
+
         elif args.command == "push":
             run_push(config)
+
         elif args.command == "extract-and-push":
             result = run_extraction(
                 config,

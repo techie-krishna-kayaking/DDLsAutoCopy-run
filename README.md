@@ -24,6 +24,9 @@
 | 📂 | **Organized output** | Mirrors Redshift's schema hierarchy on disk |
 | 🔀 | **GitHub push** | Auto-commit & push extracted scripts |
 | 🛡️ | **Resilient** | Autocommit mode, graceful fallbacks for older Redshift versions |
+| 🚀 | **DDL Execution** | Run DDL from inline SQL, files, or folders on any instance |
+| 🔄 | **Cross-Instance Deploy** | Export from one env and deploy to another (PROD → PREPROD, etc.) |
+| 🧪 | **Dry-Run Mode** | Preview what would be deployed without executing |
 
 ---
 
@@ -108,6 +111,21 @@ output:
 extraction:
   max_workers: 4          # parallel connections (1 = sequential)
 
+execution:
+  # statements:
+  #   - "CREATE SCHEMA IF NOT EXISTS staging;"
+  # files:
+  #   - "ddl_scripts/001_create_tables.sql"
+  # folders:
+  #   - "ddl_scripts/migrations/"
+
+deploy:
+  default_source: PROD
+  default_target: PREPROD
+  save_extracted: true
+  output_dir: "deploy_output"
+  # dry_run: true
+
 git:
   enabled: false          # set true when ready to push
 
@@ -123,6 +141,8 @@ filters:
 ```
 
 ## 📋 Commands
+
+### Extract DDL
 
 ```bash
 # Extract DDL from default environment (PREPROD)
@@ -141,13 +161,69 @@ python main.py extract --schema edw_star
 # Control parallelism (default: 4 workers)
 python main.py extract --workers 8        # faster with more connections
 python main.py extract --workers 1        # sequential mode
+```
 
+### Execute DDL
+
+```bash
+# Execute inline SQL on the configured instance
+python main.py execute --sql "CREATE SCHEMA IF NOT EXISTS staging;"
+
+# Execute multiple inline statements
+python main.py execute --sql "CREATE TABLE staging.users (id INT, name VARCHAR(100));" \
+                       --sql "CREATE TABLE staging.orders (id INT, user_id INT);"
+
+# Execute a .sql file
+python main.py execute --file ddl_scripts/create_tables.sql
+
+# Execute all .sql files in a folder (recursive)
+python main.py execute --folder ./migrations/
+
+# Combine: inline + file + folder
+python main.py execute --sql "CREATE SCHEMA IF NOT EXISTS staging;" \
+                       --file ddl_scripts/tables.sql \
+                       --folder ddl_scripts/views/
+
+# Execute on a specific environment
+python main.py --env PROD execute --file production_hotfix.sql
+```
+
+### Deploy (Cross-Instance)
+
+```bash
+# Deploy from PROD to PREPROD (export DDL from PROD, execute on PREPROD)
+python main.py deploy --source PROD --target PREPROD
+
+# Deploy a specific schema only
+python main.py deploy --source PROD --target PREPROD --schema edw_star
+
+# Deploy a specific database
+python main.py deploy --source PROD --target DEV --database ib-dl-it
+
+# Dry-run: extract from source but do NOT execute on target
+python main.py deploy --source PROD --target PREPROD --dry-run
+
+# Save extracted DDLs to a folder (useful for review before deploy)
+python main.py deploy --source PROD --target PREPROD --output-dir ./deploy_review/
+
+# Full example: PROD → DEV, specific schema, with local backup
+python main.py deploy --source PROD --target DEV --schema edw_asis \
+                      --output-dir ./deploy_backup/ --dry-run
+```
+
+### Push to GitHub
+
+```bash
 # Push generated files to GitHub
 python main.py push
 
 # Extract then push in one step
 python main.py extract-and-push
+```
 
+### General Options
+
+```bash
 # Custom config file
 python main.py --config my_config.yaml extract
 
@@ -232,6 +308,9 @@ When `git.enabled: true`:
 | `git push failed` | Check repo URL and push access |
 | `SHOW TABLE failed, using fallback` | Normal — falls back to catalog-based DDL |
 | `column p.prokind does not exist` | Already handled — auto-detects older Redshift versions |
+| `At least one of --sql, --file, or --folder is required` | Pass DDL input to `execute` command |
+| `Deploy FAILED` statements | Check target schema permissions; run with `--dry-run` first |
+| `File not found: ...` | Verify path in `--file` or `--folder` argument |
 
 ## 🏗️ Project Structure
 
@@ -246,6 +325,8 @@ src/
   config_loader.py     YAML + .env loading, JDBC URL parsing
   redshift_client.py   Redshift connection wrapper
   ddl_extractor.py     DDL extraction with parallel workers
+  ddl_executor.py      DDL execution (inline, files, folders)
+  ddl_deployer.py      Cross-instance export & deploy
   file_writer.py       Write .sql files to output hierarchy
   git_manager.py       Git init / add / commit / push
   logger.py            Rich + file logging setup

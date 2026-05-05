@@ -99,7 +99,7 @@ environments:
   DEV:
     connection_name: ib-dl-salesforce-dev
   PREPROD:
-    connection_name: ib-dl-salesforce-preprod
+    connection_name: ib-dl-it-preprod
   PROD:
     connection_name: ib-dl-salesforce-prod
 
@@ -110,6 +110,26 @@ output:
 
 extraction:
   max_workers: 4          # parallel connections (1 = sequential)
+```
+
+### Database Discovery
+
+Set `{ENV}_DATABASES` in `.env` to control which databases are extracted:
+
+| `.env` setting | Behavior |
+|---|---|
+| `PREPROD_DATABASES=AUTO` | **Auto-discover** all databases (native + external) from the instance |
+| `PREPROD_DATABASES=ib-dl-it,dev,revops` | Extract only the listed databases |
+| *(omit the variable)* | Use only the database from `PREPROD_JDBC_URL` |
+
+Example `.env` for full auto-discovery:
+
+```bash
+PREPROD_JDBC_URL=jdbc:redshift://localhost:54392/ib-dl-it
+PREPROD_USER=kkrishna
+PREPROD_PASSWORD=<password>
+PREPROD_DATABASES=AUTO
+```
 
 execution:
   # statements:
@@ -254,14 +274,50 @@ preprod_output/
             <function_name>.sql
           Stored procedures/
             <procedure_name>.sql
+    external_databases/
+      <database>/
+        <schema>/
+          Tables/
+            <table_name>.sql
 ```
 
-Example:
+Example (with auto-discovery on `ib-dl-it-preprod`):
 
 ```
-preprod_output/ib-dl-salesforce-preprod/native_databases/ib-dl-it/edw_star/Tables/dim_account.sql
-preprod_output/ib-dl-salesforce-preprod/native_databases/ib-dl-it/edw_star/Views/rpt_churn_historical_bookings.sql
-preprod_output/ib-dl-salesforce-preprod/native_databases/ib-dl-it/edw_star/Stored procedures/sp_account_load_param.sql
+preprod_output/ib-dl-it-preprod/
+  native_databases/
+    dev/
+    ib-dl-it/
+      admin/
+      bronze_fusion_otbi/
+      bronze_salesforce/
+      edw_arch/
+      edw_asis/
+      edw_audit/
+      edw_intg/
+      edw_norm/
+      edw_recon/
+      edw_revops/
+      edw_stage/
+      edw_star/
+        Tables/
+          dim_account.sql
+        Views/
+          rpt_churn_historical_bookings.sql
+        Stored procedures/
+          sp_account_load_param.sql
+      int_enggfr/
+      ods_sfdc/
+      public_trash/
+      renewals_lab/
+    revops/
+    sample_data_dev/
+  external_databases/
+    it_prod/
+      edw_asis/
+        Tables/
+    poseidon_prod/
+    revops_preprod_bk/
 ```
 
 Each `.sql` file includes a header:

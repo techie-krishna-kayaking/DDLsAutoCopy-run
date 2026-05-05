@@ -138,7 +138,10 @@ def _resolve_environment(config: dict[str, Any], env_name: str) -> None:
 
     # Use DATABASES override if set, otherwise use the DB from the JDBC URL
     if databases_override:
-        databases = [d.strip() for d in databases_override.split(",") if d.strip()]
+        if databases_override.strip().upper() == "AUTO":
+            databases = ["AUTO"]
+        else:
+            databases = [d.strip() for d in databases_override.split(",") if d.strip()]
     else:
         databases = [default_db]
 
@@ -153,6 +156,7 @@ def _resolve_environment(config: dict[str, Any], env_name: str) -> None:
         "password": password,
         "databases": databases,
         "schema": schema or None,
+        "_default_database": default_db,
     }
 
     logger.info(

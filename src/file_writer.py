@@ -42,15 +42,17 @@ def write_objects(
     objects: list[ExtractedObject],
     connection_name: str,
     root_dir: str | Path = "output",
+    database_category: str = "native_databases",
 ) -> list[Path]:
     """Write each extracted object to a .sql file under the correct hierarchy.
 
-    output/<connection_name>/native_databases/<database>/<schema>/<FolderLabel>/<name>.sql
+    output/<connection_name>/<database_category>/<database>/<schema>/<FolderLabel>/<name>.sql
 
     Args:
         objects: List of ExtractedObject instances.
         connection_name: Logical connection name (top-level folder).
         root_dir: Base output directory.
+        database_category: "native_databases" or "external_databases".
 
     Returns:
         List of Path objects for every file written.
@@ -63,7 +65,7 @@ def write_objects(
         folder = (
             root
             / sanitize_filename(connection_name)
-            / "native_databases"
+            / database_category
             / sanitize_filename(obj.database)
             / sanitize_filename(obj.schema)
             / obj.folder_label

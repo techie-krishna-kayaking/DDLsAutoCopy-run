@@ -10,7 +10,7 @@ environments:
   DEV:
     connection_name: ib-dl-salesforce-dev
   PREPROD:
-    connection_name: ib-dl-salesforce-preprod
+    connection_name: ib-dl-it-preprod
   PROD:
     connection_name: ib-dl-salesforce-prod
 
@@ -24,6 +24,10 @@ output:
 # -- Extraction ---------------------------------------------------------------
 extraction:
   max_workers: 4          # parallel connections per object-type batch (1 = sequential)
+  # Database discovery mode:
+  #   - Set PREPROD_DATABASES=AUTO in .env to auto-discover ALL databases (native + external)
+  #   - Set PREPROD_DATABASES=db1,db2,db3 for explicit list
+  #   - Omit PREPROD_DATABASES to use only the database from the JDBC URL
 
 # -- Execution ----------------------------------------------------------------
 # Default DDL files/folders to execute when using `python main.py execute`

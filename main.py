@@ -25,7 +25,12 @@ from typing import Any
 from src.config_loader import load_config
 from src.ddl_deployer import deploy_cross_instance, DeployResult
 from src.ddl_executor import execute_ddl, ExecutionResult as ExecResult
-from src.ddl_extractor import DDLExtractor, ExtractionResult
+from src.ddl_extractor import (
+    DDLExtractor,
+    ExternalDDLExtractor,
+    ExtractionResult,
+    discover_databases,
+)
 from src.file_writer import write_objects
 from src.git_manager import GitManager
 from src.logger import get_logger, set_debug
@@ -48,6 +53,9 @@ def run_extraction(
 ) -> ExtractionResult:
     """Connect to Redshift and extract DDL for all configured databases.
 
+    Supports auto-discovery mode: when databases is ["AUTO"], queries the instance
+    to find all native and external databases automatically.
+
     Args:
         config: Parsed config dict.
         database_filter: If set, only extract from this database.
@@ -61,21 +69,60 @@ def run_extraction(
     output_cfg = config.get("output", {})
 
     databases: list[str] = conn_cfg["databases"]
+    auto_discover = databases == ["AUTO"]
+
     if database_filter:
-        if database_filter not in databases:
+        if not auto_discover and database_filter not in databases:
             logger.warning(
                 f"Database '{database_filter}' not in config; extracting anyway."
             )
         databases = [database_filter]
+        auto_discover = False
 
     exclude_schemas = filters.get("exclude_schemas", [])
     include_schemas = filters.get("include_schemas", [])
     object_types = filters.get("include_object_types", ["tables", "views", "functions", "procedures"])
 
     merged = ExtractionResult()
+    connection_name = conn_cfg["name"]
+    root_dir = output_cfg.get("root_dir", "output")
 
-    for db in databases:
-        logger.info(f"===== Database: {db} =====")
+    # --- Auto-discovery mode: find all databases on the instance ---
+    native_databases: list[str] = []
+    external_databases: list[str] = []
+
+    if auto_discover:
+        # Connect to the default database (from JDBC URL) to discover others
+        default_db = conn_cfg.get("_default_database", databases[0] if databases else "dev")
+        discovery_client = RedshiftClient(
+            host=conn_cfg["host"],
+            port=conn_cfg["port"],
+            user=conn_cfg["user"],
+            password=conn_cfg["password"],
+            database=default_db,
+        )
+        try:
+            with discovery_client:
+                discovered = discover_databases(discovery_client)
+                for db in discovered:
+                    if db.database_type == "local":
+                        native_databases.append(db.name)
+                    else:
+                        external_databases.append(db.name)
+                logger.info(
+                    f"Auto-discovered: {len(native_databases)} native, "
+                    f"{len(external_databases)} external database(s)."
+                )
+        except Exception as exc:
+            logger.error(f"Auto-discovery failed: {exc}")
+            logger.info("Falling back to JDBC URL database only.")
+            native_databases = [default_db]
+    else:
+        native_databases = databases
+
+    # --- Extract native databases (reconnect to each) ---
+    for db in native_databases:
+        logger.info(f"===== Native Database: {db} =====")
         client = RedshiftClient(
             host=conn_cfg["host"],
             port=conn_cfg["port"],
@@ -102,12 +149,53 @@ def run_extraction(
             logger.error(msg)
             merged.errors.append(msg)
 
-    # Write to disk
-    connection_name = conn_cfg["name"]
-    root_dir = output_cfg.get("root_dir", "output")
-    write_objects(merged.objects, connection_name, root_dir)
+    # Write native database objects
+    native_objects = [o for o in merged.objects]
+    write_objects(native_objects, connection_name, root_dir, database_category="native_databases")
 
-    _log_summary(merged, databases)
+    # --- Extract external databases (datashare / Spectrum) ---
+    external_result = ExtractionResult()
+    if external_databases:
+        # External databases are queried from the connected database via SVV views
+        default_db = native_databases[0] if native_databases else conn_cfg.get("_default_database", "dev")
+        ext_client = RedshiftClient(
+            host=conn_cfg["host"],
+            port=conn_cfg["port"],
+            user=conn_cfg["user"],
+            password=conn_cfg["password"],
+            database=default_db,
+        )
+        try:
+            with ext_client:
+                for ext_db in external_databases:
+                    logger.info(f"===== External Database: {ext_db} =====")
+                    try:
+                        ext_extractor = ExternalDDLExtractor(
+                            client=ext_client,
+                            database=ext_db,
+                            schema_filter=schema_filter,
+                        )
+                        ext_result = ext_extractor.extract_all()
+                        external_result.objects.extend(ext_result.objects)
+                        external_result.errors.extend(ext_result.errors)
+                    except Exception as exc:
+                        msg = f"[{ext_db}] External database error: {exc}"
+                        logger.error(msg)
+                        external_result.errors.append(msg)
+        except Exception as exc:
+            logger.error(f"Failed to connect for external DB extraction: {exc}")
+            external_result.errors.append(str(exc))
+
+        # Write external database objects
+        if external_result.objects:
+            write_objects(external_result.objects, connection_name, root_dir, database_category="external_databases")
+
+        # Merge into overall result
+        merged.objects.extend(external_result.objects)
+        merged.errors.extend(external_result.errors)
+
+    all_databases = native_databases + external_databases
+    _log_summary(merged, all_databases)
     _write_error_report(merged.errors)
 
     return merged

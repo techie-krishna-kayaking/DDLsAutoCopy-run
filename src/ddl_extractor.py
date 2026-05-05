@@ -148,6 +148,43 @@ SQL_FUNCTIONDEF_BY_OID = """\
 SELECT pg_get_functiondef(%s);
 """
 
+# -- Database discovery ---------------------------------------------------
+
+SQL_DISCOVER_DATABASES = """\
+SELECT database_name, database_type
+FROM svv_redshift_databases
+ORDER BY database_type, database_name;
+"""
+
+SQL_DISCOVER_DATABASES_FALLBACK = """\
+SELECT datname, 'local' AS database_type
+FROM pg_database
+WHERE datistemplate = false
+ORDER BY datname;
+"""
+
+# -- External database extraction -----------------------------------------
+
+SQL_EXTERNAL_SCHEMAS = """\
+SELECT schemaname, databasename
+FROM svv_external_schemas
+ORDER BY schemaname;
+"""
+
+SQL_EXTERNAL_TABLES = """\
+SELECT tablename, tabletype
+FROM svv_external_tables
+WHERE schemaname = %s
+ORDER BY tablename;
+"""
+
+SQL_EXTERNAL_COLUMNS = """\
+SELECT columnname, external_type, columnnum
+FROM svv_external_columns
+WHERE schemaname = %s AND tablename = %s
+ORDER BY columnnum;
+"""
+
 # Detect whether prokind column exists
 SQL_CHECK_PROKIND = """\
 SELECT 1 FROM information_schema.columns
@@ -594,6 +631,132 @@ class DDLExtractor:
         ddl = definition.strip()
         if not ddl.endswith(";"):
             ddl += ";"
+        return ddl
+
+
+# ---------------------------------------------------------------------------
+# Database auto-discovery
+# ---------------------------------------------------------------------------
+
+@dataclass
+class DiscoveredDatabase:
+    """Represents a discovered database from the Redshift instance."""
+    name: str
+    database_type: str  # "local" (native) or "shared" (external/datashare)
+
+
+def discover_databases(client: RedshiftClient) -> list[DiscoveredDatabase]:
+    """Auto-discover all databases (native + external) on the Redshift instance.
+
+    Tries svv_redshift_databases first (modern Redshift), falls back to pg_database.
+    """
+    try:
+        rows = client.fetch_all(SQL_DISCOVER_DATABASES)
+        databases = [DiscoveredDatabase(name=r[0], database_type=r[1]) for r in rows]
+        logger.info(f"Discovered {len(databases)} database(s) via svv_redshift_databases.")
+        return databases
+    except Exception as exc:
+        logger.debug(f"svv_redshift_databases unavailable ({exc}), falling back to pg_database.")
+
+    try:
+        rows = client.fetch_all(SQL_DISCOVER_DATABASES_FALLBACK)
+        databases = [DiscoveredDatabase(name=r[0], database_type=r[1]) for r in rows]
+        logger.info(f"Discovered {len(databases)} database(s) via pg_database.")
+        return databases
+    except Exception as exc:
+        logger.error(f"Database discovery failed: {exc}")
+        return []
+
+
+# ---------------------------------------------------------------------------
+# External database extractor (datashare / Spectrum)
+# ---------------------------------------------------------------------------
+
+class ExternalDDLExtractor:
+    """Extracts DDL definitions for external schemas/tables (datashare or Spectrum).
+
+    External objects are accessed via svv_external_* system views and do not
+    require reconnecting to a different database.
+    """
+
+    def __init__(
+        self,
+        client: RedshiftClient,
+        database: str,
+        schema_filter: str | None = None,
+    ) -> None:
+        self.client = client
+        self.database = database
+        self.schema_filter = schema_filter
+        self.result = ExtractionResult()
+
+    def extract_all(self) -> ExtractionResult:
+        """Extract definitions for all external schemas and their tables."""
+        schemas = self._list_external_schemas()
+        logger.info(f"[{self.database}] Found {len(schemas)} external schema(s).")
+
+        for schema_name, source_db in schemas:
+            logger.info(f"[{self.database}] Processing external schema: {schema_name} (from {source_db})")
+            try:
+                self._extract_external_tables(schema_name)
+            except Exception as exc:
+                msg = f"[{self.database}.{schema_name}] External schema error: {exc}"
+                logger.error(msg)
+                self.result.errors.append(msg)
+
+        return self.result
+
+    def _list_external_schemas(self) -> list[tuple[str, str]]:
+        """Return list of (schema_name, source_database) for external schemas."""
+        try:
+            rows = self.client.fetch_all(SQL_EXTERNAL_SCHEMAS)
+            schemas = [(r[0], r[1]) for r in rows]
+        except Exception as exc:
+            logger.warning(f"Could not list external schemas: {exc}")
+            return []
+
+        if self.schema_filter:
+            schemas = [(s, db) for s, db in schemas if s == self.schema_filter]
+
+        # Filter to schemas belonging to this external database
+        # (svv_external_schemas has databasename column)
+        schemas = [(s, db) for s, db in schemas if db == self.database]
+
+        return schemas
+
+    def _extract_external_tables(self, schema: str) -> None:
+        """Extract DDL for all tables in an external schema."""
+        rows = self.client.fetch_all(SQL_EXTERNAL_TABLES, (schema,))
+        logger.info(f"  [{schema}] External tables/views: {len(rows)}")
+
+        for table_name, table_type in rows:
+            try:
+                ddl = self._build_external_table_ddl(schema, table_name)
+                obj_type = "View" if table_type.upper() == "VIEW" else "Table"
+                self.result.objects.append(ExtractedObject(
+                    database=self.database,
+                    schema=schema,
+                    object_type=obj_type,
+                    object_name=table_name,
+                    ddl=ddl,
+                ))
+            except Exception as exc:
+                msg = f"[{self.database}.{schema}.{table_name}] External table DDL error: {exc}"
+                logger.warning(msg)
+                self.result.errors.append(msg)
+
+    def _build_external_table_ddl(self, schema: str, table: str) -> str:
+        """Build a CREATE EXTERNAL TABLE statement from svv_external_columns."""
+        columns = self.client.fetch_all(SQL_EXTERNAL_COLUMNS, (schema, table))
+        if not columns:
+            return f"-- No column information found for external table {schema}.{table}"
+
+        col_lines = []
+        for col_name, data_type, _ in columns:
+            col_lines.append(f'    "{col_name}" {data_type}')
+
+        body = ",\n".join(col_lines)
+        ddl = f'CREATE EXTERNAL TABLE "{schema}"."{table}" (\n{body}\n);'
         return ddl
 
 

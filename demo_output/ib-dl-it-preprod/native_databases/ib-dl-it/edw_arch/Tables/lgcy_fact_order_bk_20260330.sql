@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: lgcy_fact_order_bk_20260330
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.lgcy_fact_order_bk_20260330 (
     fact_order_sk numeric(4,0) ENCODE az64,

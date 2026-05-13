@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: n_grid_member_license_tv_bk_20230209
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.n_grid_member_license_tv_bk_20230209 (
     row_id bigint ENCODE az64,

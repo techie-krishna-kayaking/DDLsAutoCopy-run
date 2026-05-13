@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: fusion_rpt_infoblox_transaction_register_bk_20260226
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.fusion_rpt_infoblox_transaction_register_bk_20260226 (
     row_id bigint ENCODE az64 distkey,

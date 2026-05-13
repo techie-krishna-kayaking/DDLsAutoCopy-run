@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: arch_rpt_revenue_accounting_presummary
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.arch_rpt_revenue_accounting_presummary (
     prd_id integer ENCODE az64,

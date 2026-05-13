@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_recon
 -- Object: recon_bizible2__bizible_attribution_touchpoint__c
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_recon.recon_bizible2__bizible_attribution_touchpoint__c (
     bizible2__account__c character varying(500) ENCODE lzo COLLATE case_sensitive,

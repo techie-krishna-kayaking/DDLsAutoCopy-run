@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: n_revenue_bill_line_tv_20250121
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.n_revenue_bill_line_tv_20250121 (
     row_id bigint ENCODE az64,

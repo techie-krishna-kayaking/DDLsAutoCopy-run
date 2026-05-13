@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_recon
 -- Object: vw_recon_config
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE OR REPLACE VIEW "edw_recon"."vw_recon_config" AS
 SELECT lower(hdr.object_name::text) AS object_name, (((((((((((((((((((((('COPY '::text || hdr.staging_schema::text) || '.'::text) || hdr.staging_object::text) || '('::text) || pg_catalog.listagg(dtl.source_column_name::text, ', '::text) WITHIN GROUP(

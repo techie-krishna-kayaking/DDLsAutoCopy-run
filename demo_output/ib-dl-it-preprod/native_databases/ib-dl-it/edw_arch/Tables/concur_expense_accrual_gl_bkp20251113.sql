@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: concur_expense_accrual_gl_bkp20251113
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.concur_expense_accrual_gl_bkp20251113 (
     row_id bigint ENCODE az64 distkey,

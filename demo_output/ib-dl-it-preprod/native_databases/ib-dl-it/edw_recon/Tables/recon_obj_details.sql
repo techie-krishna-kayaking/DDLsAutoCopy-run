@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_recon
 -- Object: recon_obj_details
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_recon.recon_obj_details (
     row_id integer identity(1,1) ENCODE az64,

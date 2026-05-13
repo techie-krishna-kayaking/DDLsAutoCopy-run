@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_recon
 -- Object: recon_marketo_lead
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_recon.recon_marketo_lead (
     lead_id bigint ENCODE az64 distkey,

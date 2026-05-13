@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: stg_fusion_cust_accounts_20231025
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.stg_fusion_cust_accounts_20231025 (
     fromdate character varying(65535) ENCODE lzo COLLATE case_sensitive,

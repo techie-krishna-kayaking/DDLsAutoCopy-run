@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_recon
 -- Object: sp_recon_load
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE OR REPLACE PROCEDURE edw_recon.sp_recon_load(p_object_name character varying(256))
  LANGUAGE plpgsql

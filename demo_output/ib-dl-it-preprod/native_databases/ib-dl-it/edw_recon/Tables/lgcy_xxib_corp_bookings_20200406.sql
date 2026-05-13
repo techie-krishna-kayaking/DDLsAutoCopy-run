@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_recon
 -- Object: lgcy_xxib_corp_bookings_20200406
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_recon.lgcy_xxib_corp_bookings_20200406 (
     finance_order_number character varying(255) ENCODE lzo COLLATE case_sensitive,

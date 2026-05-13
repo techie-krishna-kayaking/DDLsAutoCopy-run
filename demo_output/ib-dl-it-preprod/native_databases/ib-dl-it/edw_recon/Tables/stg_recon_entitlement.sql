@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_recon
 -- Object: stg_recon_entitlement
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_recon.stg_recon_entitlement (
     id character varying(50) ENCODE lzo COLLATE case_sensitive,

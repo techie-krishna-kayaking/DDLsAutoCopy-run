@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: stg_jira_project_report_20250103
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.stg_jira_project_report_20250103 (
     project character varying(100) ENCODE bytedict COLLATE case_sensitive,

@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: lkp_kpi_plan_numbers_05062025
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.lkp_kpi_plan_numbers_05062025 (
     row_id integer ENCODE az64,

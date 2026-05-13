@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_recon
 -- Object: recon_hg_insights__hgtechnographic__c
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_recon.recon_hg_insights__hgtechnographic__c (
     id character varying(200) ENCODE lzo COLLATE case_sensitive distkey,

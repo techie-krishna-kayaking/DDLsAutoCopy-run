@@ -3,7 +3,7 @@
 -- Database: ib-dl-it
 -- Schema: edw_arch
 -- Object: arch_ps_and_training_invoice_lines
--- Generated At: 2026-05-13 14:54:36 UTC
+-- Generated At: 2026-05-13 15:04:35 UTC
 
 CREATE TABLE edw_arch.arch_ps_and_training_invoice_lines (
     bill_to_customer_name character varying(240) ENCODE lzo COLLATE case_sensitive,

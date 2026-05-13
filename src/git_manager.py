@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,7 +38,12 @@ class GitManager:
         self.commit_prefix: str = git_cfg.get(
             "commit_message_prefix", "Auto-copy Redshift DDL scripts"
         )
+        self.output_dir: str = config.get("output", {}).get("root_dir", "output")
         self.project_root = project_root
+
+        # Resolve token from env var specified in config (e.g. GIT_TOKEN)
+        token_env = git_cfg.get("token_env", "GIT_TOKEN")
+        self.token: str = os.environ.get(token_env, "")
 
     # -- public API -------------------------------------------------------
 
@@ -74,18 +81,33 @@ class GitManager:
             if result.returncode != 0:
                 raise RuntimeError(f"git init failed: {result.stderr}")
 
+    def _authenticated_url(self) -> str:
+        """Inject token into HTTPS URL for authentication.
+
+        Transforms: https://github.com/user/repo.git
+        Into:       https://<token>@github.com/user/repo.git
+        """
+        if not self.token:
+            return self.repo_url
+        # Only inject into HTTPS URLs
+        m = re.match(r"(https?://)(.*)", self.repo_url)
+        if m:
+            return f"{m.group(1)}{self.token}@{m.group(2)}"
+        return self.repo_url
+
     def _ensure_remote(self, cwd: Path) -> None:
         """Add the 'origin' remote if it is missing."""
+        auth_url = self._authenticated_url()
         result = _run_git(["remote"], cwd)
         remotes = result.stdout.strip().splitlines()
         if "origin" not in remotes:
             logger.info(f"Adding remote origin: {self.repo_url}")
-            r = _run_git(["remote", "add", "origin", self.repo_url], cwd)
+            r = _run_git(["remote", "add", "origin", auth_url], cwd)
             if r.returncode != 0:
                 raise RuntimeError(f"git remote add failed: {r.stderr}")
         else:
             # Update URL in case it changed
-            _run_git(["remote", "set-url", "origin", self.repo_url], cwd)
+            _run_git(["remote", "set-url", "origin", auth_url], cwd)
 
     def _checkout_branch(self, cwd: Path) -> None:
         """Checkout (or create) the configured branch."""
@@ -98,11 +120,9 @@ class GitManager:
                 raise RuntimeError(f"git checkout -b failed: {result.stderr}")
 
     def _add_files(self, cwd: Path) -> None:
-        """Stage output/ and logs/ directories."""
-        output_dir = str(Path("output"))
+        """Stage only the extracted DDL output directory."""
+        output_dir = str(Path(self.output_dir))
         _run_git(["add", output_dir, "--force"], cwd)
-        # Also stage config and README if present
-        _run_git(["add", "*.yaml", "*.md", "*.txt", ".gitignore"], cwd)
 
     def _has_changes(self, cwd: Path) -> bool:
         """Return True if there are staged changes."""

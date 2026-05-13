@@ -30,6 +30,109 @@
 
 ---
 
+## 🏛️ Architecture Overview
+
+```
+┌─────────────┐     ┌──────────────────┐     ┌────────────────┐
+│   CLI        │────▶│  Config Loader   │────▶│  .env + YAML   │
+│  (main.py)   │     │  (config_loader) │     │  credentials   │
+└──────┬───────┘     └──────────────────┘     └────────────────┘
+       │
+       ├── extract ───▶ DDLExtractor ──▶ RedshiftClient ──▶ FileWriter
+       │                  (parallel)        (autocommit)      (hierarchy)
+       │
+       ├── execute ───▶ DDLExecutor ───▶ RedshiftClient
+       │                 (files/SQL)
+       │
+       ├── deploy ────▶ DDLDeployer ───▶ Source Client ──▶ Target Client
+       │                               (extract)         (execute)
+       │
+       └── push ──────▶ GitManager ───▶ git CLI (subprocess)
+```
+
+### Tech Stack
+
+| Component | Technology |
+|---|---|
+| Language | Python 3.10+ |
+| DB Driver | `redshift-connector` (native AWS driver) |
+| Config | `PyYAML` + `python-dotenv` (.env for secrets) |
+| Parallelism | `concurrent.futures.ThreadPoolExecutor` |
+| Logging | `rich` (formatted console) + `logging.FileHandler` |
+| Git | `subprocess` wrapping native `git` CLI |
+| Connectivity | AWS SSM port-forwarding tunnels to Redshift |
+
+---
+
+## 🔬 Technical Deep Dive
+
+### Configuration & Credentials (`config_loader.py`)
+- **YAML** defines environments (DEV / PREPROD / PROD), output directories, filters, and git settings.
+- **`.env`** holds secrets: `{ENV}_JDBC_URL`, `{ENV}_USER`, `{ENV}_PASSWORD`, `{ENV}_DATABASES`.
+- JDBC URLs are parsed with regex: `jdbc:redshift://host:port/database`.
+- Setting `{ENV}_DATABASES=AUTO` triggers **auto-discovery mode** — the tool queries `svv_redshift_databases` to find all native and external databases on the instance.
+
+### Redshift Client (`redshift_client.py`)
+- Thin wrapper around the native AWS `redshift_connector` driver.
+- Runs in **autocommit mode** to prevent cascading `InFailedSqlTransaction` errors when one query fails.
+- Context manager (`with client:`) ensures clean connection open/close.
+- `clone()` creates a new connection with the same credentials — used to give each worker thread its own dedicated connection (since `redshift_connector` is **not thread-safe** at the connection level).
+- Helper methods: `fetch_all()`, `fetch_scalar()`, `execute()`, `execute_batch()`.
+
+### DDL Extraction Engine (`ddl_extractor.py`) — the core
+- **Parallelism**: Uses `ThreadPoolExecutor` with configurable workers (default 4). Each worker gets its own Redshift connection via `clone()` + `threading.local()` (thread-local storage).
+- **Thread safety**: `threading.Lock` protects the shared `ExtractionResult` accumulator.
+- **Table DDL**: Tries `SHOW TABLE schema.table` first (native Redshift command). Falls back to **catalog-based reconstruction** from `pg_attribute`, `pg_constraint`, `pg_class` — building a full `CREATE TABLE` including columns, data types, `NOT NULL`, defaults, `ENCODE`, `DISTSTYLE`, `DISTKEY`, and `SORTKEY`.
+- **View DDL**: Uses `pg_get_viewdef(oid)`.
+- **Function / Procedure DDL**: Uses `pg_get_functiondef(oid)` — identifies objects by their OID.
+- **prokind compatibility**: Detects at runtime whether `pg_proc.prokind` exists (newer Redshift). If not, uses a `prorettype` heuristic (`0` = procedure, non-zero = function). This lets the tool work on both old and new Redshift engine versions without config changes.
+- **Schema discovery**: Queries `pg_namespace`, applies include / exclude filters.
+- **Database auto-discovery**: Queries `svv_redshift_databases` (native + datashare), falls back to `pg_database`.
+- **External databases** (datashare / Spectrum): A separate `ExternalDDLExtractor` class queries `svv_external_schemas`, `svv_external_tables`, `svv_external_columns`.
+
+### File Writer (`file_writer.py`)
+- Output hierarchy: `<root>/<connection_name>/<native|external>/<database>/<schema>/<Tables|Views|…>/<name>.sql`.
+- Each `.sql` file gets a standard header with object type, database, schema, and UTC timestamp.
+- Handles Windows `MAX_PATH` (260 char) limit with `\\?\` prefix and automatic filename truncation.
+- Filenames sanitized via `utils.sanitize_filename()`.
+
+### DDL Executor (`ddl_executor.py`)
+- Accepts **inline SQL** (`--sql`), **`.sql` files** (`--file`), or **folders** (`--folder`, recursive glob `**/*.sql`).
+- Smart statement splitter: splits on `;` but respects `$$` dollar-quoted blocks (for stored procedures) and ignores comment-only blocks.
+- Executes sequentially via `execute_batch()`, tracking success/failure per statement.
+
+### Cross-Instance Deployer (`ddl_deployer.py`)
+- Connects to **source** (e.g. PROD) → extracts DDL → optionally saves to disk → executes on **target** (e.g. PREPROD).
+- **Execution order**: Tables → Views → Functions → Procedures (respects the dependency chain).
+- **Dry-run mode**: Extracts and saves without executing on target — useful for review.
+
+### Git Manager (`git_manager.py`)
+- Wraps the `git` CLI via `subprocess.run`.
+- Full lifecycle: `init` → `remote add` → `checkout branch` → `add` → `commit` → `push`.
+- Skips push if there are no changes. Never force-pushes.
+- Commit message format: `Auto-copy Redshift DDL scripts - <UTC timestamp>`.
+
+### Logging (`logger.py`)
+- **Console**: Rich-formatted with color, tracebacks, and timestamps.
+- **File**: `logs/autocopy.log` with full `DEBUG` detail.
+- **Error reports**: Separate `logs/error_report_<timestamp>.txt` when extraction errors occur.
+- Toggle debug mode at runtime with `--debug`.
+
+---
+
+## 💡 Design Decisions
+
+| Decision | Rationale |
+|---|---|
+| **Autocommit mode** | Prevents cascading `InFailedSqlTransaction` errors when a single DDL query fails |
+| **Connection-per-thread** (not pooling) | `redshift_connector` is not thread-safe at the connection level |
+| **Two-tier table DDL** | `SHOW TABLE` is fastest but not always available; catalog fallback reconstructs everything (encoding, diststyle, distkey, sortkey) |
+| **Runtime prokind detection** | Allows the tool to work on both old and new Redshift versions without config |
+| **No ORM** | All SQL is hand-written against Redshift system catalogs (`pg_class`, `pg_namespace`, `pg_proc`, `pg_attribute`, `svv_*`) for maximum control and compatibility |
+| **Ordered deploy execution** | Tables → Views → Functions → Procedures ensures DDL dependencies are satisfied |
+
+---
+
 ## 🚀 Quick Start (Setup + Run)
 
 ### 1) Create environment and install dependencies
@@ -41,6 +144,19 @@ cd 1-DE_Scripts-AutoCopy
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
+
+### TESTING
+# Step 1 
+python3 check_connection.py preprod
+
+# Step 2 
+python3 main.py --env preprod extract
+
+# Step 3
+# Option 1: Extract + push in one step
+python3 main.py --env preprod extract-and-push
+# Option 2: Push separately after extracting
+python3 main.py push
 ```
 
 #### Windows
@@ -413,6 +529,20 @@ src/
 ```
 
 ## ⚡ Performance
+
+### Production Extraction Stats
+
+| Metric | Value |
+|---|---|
+| Databases processed | 6 (3 native + 3 external) |
+| Tables extracted | 1,317 |
+| Views extracted | 847 |
+| Functions | 4 |
+| Stored Procedures | 159 |
+| **Total objects** | **2,327** |
+| Errors | 0 |
+
+### Parallelism Benchmarks
 
 | Schema | Objects | Workers | Time |
 |---|---|---|---|

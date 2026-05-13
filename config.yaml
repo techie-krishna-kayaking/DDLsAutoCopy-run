@@ -16,4 +16,25 @@ output:
 
 # -- Extraction ---------------------------------------------------------------
 extraction:
-  max_workers: 4     
+  max_workers: 4 
+
+# -- Git ----------------------------------------------------------------------
+git:
+  enabled: true
+  repo_url: "https://github.com/krishnainfoblox/Redshift_reverse_sync_test_repo_krishna.git"
+  branch: "main"
+  commit_message_prefix: "Auto-copy Redshift DDL scripts"
+
+# -- Filters ------------------------------------------------------------------
+# Extract EVERYTHING: all schemas, all object types.
+# Only truly internal Redshift catalogs are excluded.
+filters:
+  include_schemas: [edw_arch,edw_recon]                # empty = all schemas
+  exclude_schemas:
+    - pg_internal
+  include_object_types:
+    - tables
+    - views
+    - functions
+    - procedures
+

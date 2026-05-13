@@ -10,10 +10,15 @@ env = sys.argv[1] if len(sys.argv) > 1 else "PREPROD"
 config = load_config("config.yaml", env_name=env)
 conn = config["connection"]
 
+# For AUTO discovery mode, connect using the JDBC default database.
+database = conn["databases"][0]
+if str(database).upper() == "AUTO":
+    database = conn.get("_default_database") or database
+
 client = RedshiftClient(
     host=conn["host"], port=conn["port"],
     user=conn["user"], password=conn["password"],
-    database=conn["databases"][0],
+    database=database,
 )
 with client:
     row = client.fetch_all("SELECT current_user, current_database(), version();")

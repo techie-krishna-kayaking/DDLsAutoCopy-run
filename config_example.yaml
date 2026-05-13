@@ -1,0 +1,79 @@
+# =============================================================================
+# 1-DE_Scripts-AutoCopy — Configuration
+# =============================================================================
+# Credentials are loaded from .env (see .env.example).
+# Use --env DEV | PREPROD | PROD to select the environment at runtime.
+# =============================================================================
+
+# -- Environments (host/port/user/password/databases come from .env) ----------
+environments:
+  DEV:
+    connection_name: ib-dl-salesforce-dev
+  PREPROD:
+    connection_name: ib-dl-it-preprod
+  PROD:
+    connection_name: ib-dl-salesforce-prod
+
+# Default environment when --env is not passed
+default_env: DEV
+
+# -- Output -------------------------------------------------------------------
+output:
+  root_dir: "demo_output"
+
+# -- Extraction ---------------------------------------------------------------
+extraction:
+  max_workers: 4          # parallel connections per object-type batch (1 = sequential)
+  # Database discovery mode:
+  #   - Set PREPROD_DATABASES=AUTO in .env to auto-discover ALL databases (native + external)
+  #   - Set PREPROD_DATABASES=db1,db2,db3 for explicit list
+  #   - Omit PREPROD_DATABASES to use only the database from the JDBC URL
+
+# -- Execution ----------------------------------------------------------------
+# Default DDL files/folders to execute when using `python main.py execute`
+# These can be overridden via CLI flags (--sql, --file, --folder)
+execution:
+  # Inline statements (run in order)
+  # statements:
+  #   - "CREATE SCHEMA IF NOT EXISTS staging;"
+  #   - "GRANT USAGE ON SCHEMA staging TO GROUP analysts;"
+
+  # SQL files to execute
+  # files:
+  #   - "ddl_scripts/001_create_tables.sql"
+  #   - "ddl_scripts/002_create_views.sql"
+
+  # Folders containing .sql files (recursive)
+  # folders:
+  #   - "ddl_scripts/migrations/"
+
+# -- Deploy -------------------------------------------------------------------
+# Cross-environment deployment settings
+deploy:
+  # Default source and target (overridden with --source / --target)
+  default_source: PROD
+  default_target: PREPROD
+  # Save extracted DDLs before deploying
+  save_extracted: true
+  output_dir: "deploy_output"
+  # dry_run: true          # Uncomment to default to dry-run mode
+
+# -- Git ----------------------------------------------------------------------
+git:
+  enabled: false
+  repo_url: "<github-repo-url>"
+  branch: "main"
+  commit_message_prefix: "Auto-copy Redshift DDL scripts"
+
+# -- Filters ------------------------------------------------------------------
+# Extract EVERYTHING: all schemas, all object types.
+# Only truly internal Redshift catalogs are excluded.
+filters:
+  include_schemas: []                # empty = all schemas
+  exclude_schemas:
+    - pg_internal
+  include_object_types:
+    - tables
+    - views
+    - functions
+    - procedures

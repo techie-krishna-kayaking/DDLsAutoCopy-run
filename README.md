@@ -30,9 +30,11 @@
 
 ---
 
-## 🚀 Setup
+## 🚀 Quick Start (Setup + Run)
 
-### macOS
+### 1) Create environment and install dependencies
+
+#### macOS
 
 ```bash
 cd 1-DE_Scripts-AutoCopy
@@ -41,7 +43,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Windows
+#### Windows
 
 ```cmd
 cd 1-DE_Scripts-AutoCopy
@@ -50,37 +52,43 @@ venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## 🔑 Credentials
-
-Copy `.env.example` to `.env` and fill in your credentials per environment:
+### 2) Add credentials
 
 ```bash
 cp .env.example .env
 ```
 
-`.env` format (JDBC URL style):
+Update `.env` with your user/password for each environment you need.
 
-```
+```dotenv
 # Development
 DEV_JDBC_URL=jdbc:redshift://localhost:54391/ib-dl-it
-DEV_USER=kkrishna
+DEV_USER=<your-dev-user>
 DEV_PASSWORD=<your-dev-password>
 DEV_SCHEMA=public
+DEV_DATABASES=AUTO
 
 # Pre-Production
 PREPROD_JDBC_URL=jdbc:redshift://localhost:54392/ib-dl-it
-PREPROD_USER=kkrishna
+PREPROD_USER=<your-preprod-user>
 PREPROD_PASSWORD=<your-preprod-password>
 PREPROD_SCHEMA=public
+PREPROD_DATABASES=AUTO
 
 # Production
 PROD_JDBC_URL=jdbc:redshift://localhost:54393/ib-dl-it
-PROD_USER=kkrishna
+PROD_USER=<your-prod-user>
 PROD_PASSWORD=<your-prod-password>
 PROD_SCHEMA=public
+PROD_DATABASES=AUTO
 ```
 
-Requires an active SSM port-forwarding tunnel per environment:
+Required keys for each environment:
+- `{ENV}_JDBC_URL`
+- `{ENV}_USER`
+- `{ENV}_PASSWORD`
+
+### 3) Start SSM tunnel (example for DEV)
 
 ```bash
 aws sso login --sso-session infoblox
@@ -88,6 +96,22 @@ aws ssm --profile data-analyst-dev --region us-east-1 start-session \
   --target <instance-id> \
   --document-name AWS-StartPortForwardingSession \
   --parameters portNumber=54391,localPortNumber=54391
+```
+
+### 4) Verify connection (run this first)
+
+```bash
+python3 check_connection.py DEV
+```
+
+### 5) Run extraction
+
+```bash
+# Run against DEV
+python3 main.py --env DEV extract
+
+# Optional: sequential mode for easier debugging
+python3 main.py --env DEV extract --workers 1
 ```
 
 ## ⚙️ Configuration
@@ -109,27 +133,7 @@ output:
   root_dir: "preprod_output"
 
 extraction:
-  max_workers: 4          # parallel connections (1 = sequential)
-```
-
-### Database Discovery
-
-Set `{ENV}_DATABASES` in `.env` to control which databases are extracted:
-
-| `.env` setting | Behavior |
-|---|---|
-| `PREPROD_DATABASES=AUTO` | **Auto-discover** all databases (native + external) from the instance |
-| `PREPROD_DATABASES=ib-dl-it,dev,revops` | Extract only the listed databases |
-| *(omit the variable)* | Use only the database from `PREPROD_JDBC_URL` |
-
-Example `.env` for full auto-discovery:
-
-```bash
-PREPROD_JDBC_URL=jdbc:redshift://localhost:54392/ib-dl-it
-PREPROD_USER=kkrishna
-PREPROD_PASSWORD=<password>
-PREPROD_DATABASES=AUTO
-```
+  max_workers: 4
 
 execution:
   # statements:
@@ -147,10 +151,10 @@ deploy:
   # dry_run: true
 
 git:
-  enabled: false          # set true when ready to push
+  enabled: false
 
 filters:
-  include_schemas: []     # empty = all schemas
+  include_schemas: []
   exclude_schemas:
     - pg_internal
   include_object_types:
@@ -158,6 +162,25 @@ filters:
     - views
     - functions
     - procedures
+```
+
+### Database Discovery
+
+Set `{ENV}_DATABASES` in `.env` to control which databases are extracted:
+
+| `.env` setting | Behavior |
+|---|---|
+| `PREPROD_DATABASES=AUTO` | Auto-discover all databases (native + external) from the instance |
+| `PREPROD_DATABASES=ib-dl-it,dev,revops` | Extract only the listed databases |
+| *(omit the variable)* | Use only the database from `PREPROD_JDBC_URL` |
+
+Example:
+
+```bash
+PREPROD_JDBC_URL=jdbc:redshift://localhost:54392/ib-dl-it
+PREPROD_USER=<user>
+PREPROD_PASSWORD=<password>
+PREPROD_DATABASES=AUTO
 ```
 
 ## 📋 Commands

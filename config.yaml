@@ -24,6 +24,7 @@ git:
   repo_url: "https://github.com/krishnainfoblox/Redshift_reverse_sync_test_repo_krishna.git"
   branch: "main"
   commit_message_prefix: "Auto-copy Redshift DDL scripts"
+  token_env: "GIT_TOKEN"       # env var name in .env holding your GitHub PAT (classic)
 
 # -- Filters ------------------------------------------------------------------
 # Extract EVERYTHING: all schemas, all object types.

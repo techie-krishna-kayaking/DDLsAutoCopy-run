@@ -56,7 +56,10 @@ class GitManager:
         if not self.repo_url:
             raise ValueError("git.repo_url is not configured.")
 
-        cwd = self.project_root
+        # Use the output directory as the git repo root so only extracted
+        # files are pushed to the remote repository.
+        cwd = self.project_root / self.output_dir
+        cwd.mkdir(parents=True, exist_ok=True)
 
         self._ensure_repo(cwd)
         self._ensure_remote(cwd)
@@ -120,9 +123,8 @@ class GitManager:
                 raise RuntimeError(f"git checkout -b failed: {result.stderr}")
 
     def _add_files(self, cwd: Path) -> None:
-        """Stage only the extracted DDL output directory."""
-        output_dir = str(Path(self.output_dir))
-        _run_git(["add", output_dir, "--force"], cwd)
+        """Stage all files in the output directory (which is the git repo root)."""
+        _run_git(["add", ".", "--force"], cwd)
 
     def _has_changes(self, cwd: Path) -> bool:
         """Return True if there are staged changes."""

@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🗄️ DE Scripts — AutoCopy
+# 🗄️ DE Scripts — Reverse Sync
 
 **Automated Redshift DDL Extraction & GitHub Sync**
 
@@ -86,7 +86,7 @@
 - **View DDL**: Uses `pg_get_viewdef(oid)`.
 - **Function / Procedure DDL**: Uses `pg_get_functiondef(oid)` — identifies objects by their OID.
 - **prokind compatibility**: Detects at runtime whether `pg_proc.prokind` exists (newer Redshift). If not, uses a `prorettype` heuristic (`0` = procedure, non-zero = function). This lets the tool work on both old and new Redshift engine versions without config changes.
-- **Schema discovery**: Queries `pg_namespace`, applies include / exclude filters.
+- **Schema discovery**: Queries `pg_namespace`, applies include / exclude filters. Supports glob-style wildcard patterns (e.g. `pg_*`, `temp_?`) in `exclude_schemas` via `fnmatch`.
 - **Database auto-discovery**: Queries `svv_redshift_databases` (native + datashare), falls back to `pg_database`.
 - **External databases** (datashare / Spectrum): A separate `ExternalDDLExtractor` class queries `svv_external_schemas`, `svv_external_tables`, `svv_external_columns`.
 
@@ -270,9 +270,10 @@ git:
   enabled: false
 
 filters:
-  include_schemas: []
+  include_schemas: []          # empty = all schemas
   exclude_schemas:
-    - pg_internal
+    - "pg_*"                   # wildcard: excludes all schemas starting with pg_
+    - information_schema
   include_object_types:
     - tables
     - views
@@ -478,13 +479,15 @@ CREATE TABLE "edw_asis"."customer" (
 
 When `git.enabled: true`:
 
-1. Initializes a git repo if needed.
+1. Initializes a git repo **inside the output folder** (e.g. `preprod_ddls/`).
 2. Adds the `origin` remote if missing.
 3. Checks out (or creates) the configured branch.
-4. Stages generated files.
+4. Stages **only** the extracted DDL files from the output folder.
 5. Commits with: `Auto-copy Redshift DDL scripts - <timestamp>`.
 6. Pushes (no force-push).
 7. Skips if nothing changed.
+
+> **Note:** Only the output folder contents are pushed to the GitHub repo — no source code, config files, or credentials are included.
 
 ## 📝 Logs
 

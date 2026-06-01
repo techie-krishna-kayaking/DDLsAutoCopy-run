@@ -453,10 +453,26 @@ class DDLExtractor:
         if not self.exclude_schemas:
             self.exclude_schemas = ["information_schema", "pg_catalog", "pg_internal"]
 
-        placeholders = ", ".join(["%s"] * len(self.exclude_schemas))
+        # Separate exact names from wildcard patterns (containing * or ?)
+        import fnmatch
+        exact_excludes = [s for s in self.exclude_schemas if "*" not in s and "?" not in s]
+        pattern_excludes = [s for s in self.exclude_schemas if "*" in s or "?" in s]
+
+        if exact_excludes:
+            placeholders = ", ".join(["%s"] * len(exact_excludes))
+        else:
+            placeholders = "'__none__'"
         sql = SQL_LIST_SCHEMAS.format(exclude_placeholder=placeholders)
-        rows = self.client.fetch_all(sql, tuple(self.exclude_schemas))
+        params = tuple(exact_excludes) if exact_excludes else ()
+        rows = self.client.fetch_all(sql, params)
         schemas = [r[0] for r in rows]
+
+        # Apply wildcard pattern exclusions
+        if pattern_excludes:
+            schemas = [
+                s for s in schemas
+                if not any(fnmatch.fnmatch(s, pat) for pat in pattern_excludes)
+            ]
 
         # Apply include filter if specified
         if self.include_schemas:

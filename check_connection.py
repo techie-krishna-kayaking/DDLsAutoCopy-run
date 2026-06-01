@@ -31,6 +31,23 @@ with client:
         WHERE nspname NOT LIKE 'pg_temp%%' AND nspname NOT LIKE 'pg_toast%%'
         ORDER BY nspname;
     """)
+
+    # Apply config filters (exclude_schemas with wildcard support)
+    import fnmatch
+    filters = config.get("filters", {})
+    exclude_schemas = filters.get("exclude_schemas", [])
+    include_schemas = filters.get("include_schemas", [])
+    if exclude_schemas:
+        exact_excludes = [s for s in exclude_schemas if "*" not in s and "?" not in s]
+        pattern_excludes = [s for s in exclude_schemas if "*" in s or "?" in s]
+        schemas = [
+            s for s in schemas
+            if s[0] not in exact_excludes
+            and not any(fnmatch.fnmatch(s[0], pat) for pat in pattern_excludes)
+        ]
+    if include_schemas:
+        schemas = [s for s in schemas if s[0] in include_schemas]
+
     print(f"\nSchemas ({len(schemas)}):")
     for s in schemas:
         print(f"  - {s[0]}")

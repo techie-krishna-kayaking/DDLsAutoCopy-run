@@ -12,7 +12,7 @@ default_env: PREPROD
 
 # -- Output -------------------------------------------------------------------
 output:
-  root_dir: "demo_output"
+  root_dir: "preprod_ddls"
 
 # -- Extraction ---------------------------------------------------------------
 extraction:
@@ -22,12 +22,19 @@ extraction:
 # Extract EVERYTHING: all schemas, all object types.
 # Only truly internal Redshift catalogs are excluded.
 filters:
-  include_schemas: [edw_stage]                # empty = all schemas
+  include_schemas:             # empty = all schemas
   exclude_schemas:
-    - pg_internal
+    - "pg_*"                   # excludes all schemas starting with pg_
+    - information_schema
   include_object_types:
     - tables
     - views
     - functions
     - procedures
 
+# -- Git ----------------------------------------------------------------------
+git:
+  enabled: false
+  repo_url: "https://github.com/Infoblox-IT/it-datalake-repository"
+  branch: "develop"
+  commit_message_prefix: "Reverse-sync Redshift DDL scripts [preprod]"

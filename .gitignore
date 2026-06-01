@@ -27,6 +27,7 @@ env/
 output/
 preprod_output/
 logs/
+preprod_ddls/
 
 # OS
 .DS_Store
